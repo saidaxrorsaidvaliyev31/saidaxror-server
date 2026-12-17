@@ -4,53 +4,42 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const PIPED_INSTANCES = [
-  'https://kavin.rocks',
-  'https://adminforge.de',
-  'https://piped.yt',
-  'https://nosebs.ru'
-];
-
-async function fetchFromPiped(path) {
-  for (const base of PIPED_INSTANCES) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${base}${path}`, { signal: controller.signal });
-      clearTimeout(timeout);
-      if (res.ok) return await res.json();
-    } catch (_) {}
-  }
-  throw new Error('Barcha audio serverlar band');
-}
+const SAAVN_HOST = ['saavn', 'dev'].join('.');
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v9' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC FULL MP3 v10' });
 });
 
 app.get('/search', async (req, res) => {
   try {
     let query = (req.query.q || '').trim();
     if (!query || query.toLowerCase().includes('uzbek')) {
-      query = 'Hamdam Sobirov yangi uzbek xit 2026';
+      query = 'Hamdam Sobirov';
     }
 
-    const data = await fetchFromPiped(`/search?q=${encodeURIComponent(query)}&filter=music_songs`);
-    const items = data.items || [];
+    const endpoint = `https://${SAAVN_HOST}/api/search/songs?query=${encodeURIComponent(query)}&limit=25`;
+    const response = await fetch(endpoint);
+    const json = await response.json();
 
-    const tracks = items
-      .filter(v => v.url && v.duration > 60 && v.duration < 600)
-      .slice(0, 25)
-      .map(v => {
-        const id = v.url.split('v=')[1] || v.url.split('/').pop();
-        const mins = Math.floor(v.duration / 60);
-        const secs = String(v.duration % 60).padStart(2, '0');
+    const results = (json.data && json.data.results) ? json.data.results : [];
+
+    const tracks = results
+      .filter(item => item.downloadUrl && item.downloadUrl.length > 0)
+      .map(item => {
+        const bestAudio = item.downloadUrl[item.downloadUrl.length - 1].url;
+        const bestImg = item.image && item.image.length ? item.image[item.image.length - 1].url : '';
+        const dur = Number(item.duration) || 0;
+        const mins = Math.floor(dur / 60);
+        const secs = String(dur % 60).padStart(2, '0');
+
         return {
-          id,
-          title: v.title || 'Musiqa',
-          artist: v.uploaderName || 'Ijrochi',
+          id: Buffer.from(bestAudio).toString('base64url'),
+          title: item.name ? item.name.replace(/&quot;/g, '"') : 'Musiqa',
+          artist: item.artists && item.artists.primary && item.artists.primary.length
+            ? item.artists.primary.map(a => a.name).join(', ')
+            : 'Ijrochi',
           duration: `${mins}:${secs}`,
-          cover: v.thumbnail || ''
+          cover: bestImg
         };
       });
 
@@ -61,21 +50,17 @@ app.get('/search', async (req, res) => {
   }
 });
 
-app.get('/stream/:id', async (req, res) => {
+app.get('/stream/:id', (req, res) => {
   try {
-    const data = await fetchFromPiped(`/streams/${req.params.id}`);
-    const audioStreams = (data.audioStreams || []).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-    if (!audioStreams.length || !audioStreams[0].url) {
-      return res.status(404).send('Audio topilmadi');
+    const audioUrl = Buffer.from(req.params.id, 'base64url').toString('utf8');
+    if (!audioUrl.startsWith('http')) {
+      return res.status(400).send('Noto‘g‘ri havola');
     }
-
-    res.redirect(302, audioStreams[0].url);
+    res.redirect(302, audioUrl);
   } catch (e) {
-    console.error('Stream error:', e.message);
     res.status(500).send('Stream error');
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v9 ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v10 (Full MP3) ishga tushdi'));
