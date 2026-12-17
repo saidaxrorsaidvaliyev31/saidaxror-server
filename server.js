@@ -4,27 +4,31 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const AUDIUS_HOST = 'https://' + 'api.audius.co';
-
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v3' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v4' });
 });
 
 app.get('/search', async (req, res) => {
   try {
-    const query = req.query.q || 'Uzbekistan';
-    const response = await fetch(
-      `${AUDIUS_HOST}/v1/tracks/search?query=${encodeURIComponent(query)}&limit=25&app_name=SAIDAXROR_MUSIC`
-    );
+    const query = (req.query.q || '').trim();
+    const isDefault = !query || query.toLowerCase().includes('uzbek');
+    
+    const url = isDefault
+      ? 'https://deezer.com'
+      : `https://deezer.com{encodeURIComponent(query)}&limit=25`;
+
+    const response = await fetch(url);
     const json = await response.json();
 
-    const tracks = (json.data || []).map(item => ({
-      id: item.id,
-      title: item.title,
-      artist: item.user ? item.user.name : 'Artist',
-      duration: item.duration ? `${Math.floor(item.duration / 60)}:${String(item.duration % 60).padStart(2, '0')}` : '',
-      cover: item.artwork ? (item.artwork['480x480'] || item.artwork['150x150']) : ''
-    }));
+    const tracks = (json.data || [])
+      .filter(item => item.preview)
+      .map(item => ({
+        id: item.id,
+        title: item.title,
+        artist: item.artist ? item.artist.name : 'Artist',
+        duration: '0:30',
+        cover: item.album ? (item.album.cover_big || item.album.cover_medium) : ''
+      }));
 
     res.json(tracks);
   } catch (e) {
@@ -35,8 +39,14 @@ app.get('/search', async (req, res) => {
 
 app.get('/stream/:id', async (req, res) => {
   try {
-    const streamUrl = `${AUDIUS_HOST}/v1/tracks/${req.params.id}/stream?app_name=SAIDAXROR_MUSIC`;
-    res.redirect(302, streamUrl);
+    const response = await fetch(`https://deezer.com{req.params.id}`);
+    const track = await response.json();
+
+    if (!track.preview) {
+      return res.status(404).send('Audio topilmadi');
+    }
+
+    res.redirect(302, track.preview);
   } catch (e) {
     console.error('Stream error:', e);
     res.status(500).send('Stream error');
@@ -44,4 +54,4 @@ app.get('/stream/:id', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v3 ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v4 ishga tushdi'));
