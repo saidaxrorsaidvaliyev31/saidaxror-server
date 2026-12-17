@@ -1,8 +1,9 @@
 const express = require('express');
 const cors = require('cors');
+const { Readable } = require('stream');
 
 const app = express();
-app.use(cors());
+app.use(cors({ exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'] }));
 
 const APPLE_HOST = 'itunes.apple.com';
 const YT_HOST = 'www.youtube.com';
@@ -39,10 +40,28 @@ async function itunesSearch(term, limit) {
   return j.results || [];
 }
 
+// ID: "Artist - Title" ni base64url qilamiz, shunda URL va HTML ichida xavfsiz (', ", /, ? belgilari muammo bermaydi)
+function encodeId(text) {
+  return Buffer.from(text, 'utf8').toString('base64url');
+}
+
+function decodeId(id) {
+  if (id.includes(' ')) return id; // eski format: "Artist - Title"
+  try {
+    return Buffer.from(id, 'base64url').toString('utf8');
+  } catch (_) {
+    return '';
+  }
+}
+
+const previewCache = new Map(); // id -> previewUrl
+
 function mapTrack(item) {
   const durSec = Math.round((item.trackTimeMillis || 210000) / 1000);
+  const id = encodeId(`${item.artistName} - ${item.trackName}`);
+  if (item.previewUrl) previewCache.set(id, item.previewUrl);
   return {
-    id: `${item.artistName} - ${item.trackName}`,
+    id,
     title: item.trackName || 'Musiqa',
     artist: item.artistName || 'Ijrochi',
     duration: `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}`,
@@ -92,6 +111,55 @@ app.get('/search', async (req, res) => {
   } catch (e) {
     console.error('/search xatosi:', e.message);
     res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------- Audio oqimi (ilova <audio src="/stream/:id"> va oflayn yuklash uchun) ----------
+
+async function resolvePreview(id) {
+  if (previewCache.has(id)) return previewCache.get(id);
+  const text = decodeId(id);
+  if (!text) return null;
+
+  const results = await itunesSearch(text, 10);
+  const norm = x => (x || '').toLowerCase().trim();
+  const exact = results.find(r => norm(`${r.artistName} - ${r.trackName}`) === norm(text));
+  const pick = exact || results.find(r => r.previewUrl);
+  const url = (pick && pick.previewUrl) || null;
+  if (url) previewCache.set(id, url);
+  return url;
+}
+
+app.get('/stream/:id', async (req, res) => {
+  try {
+    const url = await resolvePreview(req.params.id);
+    if (!url) return res.status(404).json({ error: "Qo'shiq topilmadi" });
+
+    const host = new URL(url).hostname;
+    if (!(host.endsWith('.apple.com') || host.endsWith('.mzstatic.com'))) {
+      return res.status(502).json({ error: 'Noto\'g\'ri audio manba' });
+    }
+
+    const headers = {};
+    if (req.headers.range) headers.Range = req.headers.range; // seek (oldinga-orqaga surish) uchun
+    const upstream = await fetchWithTimeout(url, { headers }, 15000);
+    if (!upstream.ok) return res.status(502).json({ error: `Audio manba: ${upstream.status}` });
+
+    res.status(upstream.status);
+    res.set('Content-Type', upstream.headers.get('content-type') || 'audio/mp4');
+    for (const h of ['content-length', 'content-range', 'accept-ranges']) {
+      const v = upstream.headers.get(h);
+      if (v) res.set(h, v);
+    }
+    res.set('Cache-Control', 'public, max-age=86400');
+
+    const stream = Readable.fromWeb(upstream.body);
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+  } catch (e) {
+    console.error('/stream xatosi:', e.message);
+    if (!res.headersSent) res.status(502).json({ error: e.message });
   }
 });
 
