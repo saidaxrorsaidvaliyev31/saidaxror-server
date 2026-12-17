@@ -1,6 +1,6 @@
 {
   "name": "saidaxror-music-server",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -8,6 +8,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.18.2",
-    "play-dl": "^1.9.7"
+    "youtube-sr": "^4.3.11",
+    "@distube/ytdl-core": "^4.16.12"
   }
 }
