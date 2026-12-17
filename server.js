@@ -1,35 +1,44 @@
 const express = require('express');
 const cors = require('cors');
+const { Innertube, UniversalCache } = require('youtubei.js');
 
 const app = express();
 app.use(cors());
 
-const HOST = ['api', 'deezer', 'com'].join('.');
+let yt = null;
+async function getYT() {
+  if (!yt) {
+    yt = await Innertube.create({
+      cache: new UniversalCache(false),
+      generate_session_locally: true
+    });
+  }
+  return yt;
+}
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v6' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC FULL AUDIO v7' });
 });
 
 app.get('/search', async (req, res) => {
   try {
-    const query = (req.query.q || '').trim();
-    const isDefault = !query || query.toLowerCase().includes('uzbek');
+    let query = (req.query.q || '').trim();
+    if (!query || query.toLowerCase().includes('uzbek')) {
+      query = 'Yangi uzbek xit qoshiqlar 2026 Hamdam Sobirov Shohruhxon';
+    }
 
-    const endpoint = isDefault
-      ? `https://${HOST}/chart/0/tracks?limit=25`
-      : `https://${HOST}/search?q=${encodeURIComponent(query)}&limit=25`;
+    const client = await getYT();
+    const search = await client.search(query, { type: 'video' });
 
-    const response = await fetch(endpoint);
-    const json = await response.json();
-
-    const tracks = (json.data || [])
-      .filter(item => item.preview)
-      .map(item => ({
-        id: item.id,
-        title: item.title,
-        artist: item.artist ? item.artist.name : 'Artist',
-        duration: '0:30',
-        cover: item.album ? (item.album.cover_big || item.album.cover_medium) : ''
+    const tracks = (search.videos || [])
+      .filter(v => v.id && v.duration && v.duration.seconds > 60 && v.duration.seconds < 600)
+      .slice(0, 25)
+      .map(v => ({
+        id: v.id,
+        title: v.title ? v.title.toString() : 'Musiqa',
+        artist: v.author ? v.author.name : 'Ijrochi',
+        duration: v.duration ? v.duration.text : '',
+        cover: v.thumbnails && v.thumbnails.length ? v.thumbnails[0].url : ''
       }));
 
     res.json(tracks);
@@ -41,19 +50,37 @@ app.get('/search', async (req, res) => {
 
 app.get('/stream/:id', async (req, res) => {
   try {
-    const response = await fetch(`https://${HOST}/track/${req.params.id}`);
-    const track = await response.json();
+    const client = await getYT();
+    const info = await client.getBasicInfo(req.params.id);
+    const format = info.chooseFormat({ type: 'audio', quality: 'best' });
 
-    if (!track.preview) {
-      return res.status(404).send('Audio topilmadi');
+    if (!format || !format.url) {
+      return res.status(404).send('Audio oqimi topilmadi');
     }
 
-    res.redirect(302, track.preview);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Content-Type', 'audio/mp4');
+
+    const audioRes = await fetch(format.url);
+    if (!audioRes.ok) {
+      return res.status(502).send('Oqim xatosi');
+    }
+
+    const reader = audioRes.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(value);
+    }
+    res.end();
   } catch (e) {
     console.error('Stream error:', e);
-    res.status(500).send('Stream error');
+    if (!res.headersSent) {
+      res.status(500).send('Stream error');
+    }
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v6 ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v7 (Full Audio) ishga tushdi'));
+
