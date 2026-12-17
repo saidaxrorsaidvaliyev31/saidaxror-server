@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const { Readable } = require('stream');
+const path = require('path');
 
 const app = express();
 app.use(cors({ exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'] }));
@@ -73,7 +74,11 @@ function mapTrack(item) {
 
 // ---------- Routes ----------
 
-app.get('/', (req, res) => {
+// Ilovaning o'zi (public/index.html) shu serverdan https:// orqali beriladi.
+// Shunda YouTube pleyer to'g'ri manzilni (referrer) ko'radi va xato 153 chiqmaydi.
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/health', (req, res) => {
   res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v16', youtube: true });
 });
 
