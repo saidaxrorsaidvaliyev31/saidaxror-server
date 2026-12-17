@@ -4,7 +4,7 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const AUDIUS_HOST = 'https://audius.co';
+const AUDIUS_HOST = 'https://' + 'api.audius.co';
 
 app.get('/', (req, res) => {
   res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v3' });
