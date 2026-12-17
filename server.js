@@ -5,9 +5,14 @@ const app = express();
 app.use(cors());
 
 const APPLE_HOST = ['itunes', 'apple', 'com'].join('.');
+const INVIDIOUS_NODES = [
+  ['inv', 'nadeko', 'net'].join('.'),
+  ['invidious', 'nerdvpn', 'de'].join('.'),
+  ['yt', 'artemislena', 'eu'].join('.')
+];
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v11' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC HYBRID FULL v12' });
 });
 
 app.get('/search', async (req, res) => {
@@ -23,33 +28,70 @@ app.get('/search', async (req, res) => {
 
     const tracks = (json.results || [])
       .filter(item => item.previewUrl)
-      .map(item => ({
-        id: Buffer.from(item.previewUrl).toString('base64url'),
-        title: item.trackName || 'Musiqa',
-        artist: item.artistName || 'Ijrochi',
-        duration: '0:30',
-        cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : ''
-      }));
+      .map(item => {
+        const durSec = Math.round((item.trackTimeMillis || 180000) / 1000);
+        const mins = Math.floor(durSec / 60);
+        const secs = String(durSec % 60).padStart(2, '0');
+        const payload = JSON.stringify({
+          q: `${item.artistName} - ${item.trackName}`,
+          fb: item.previewUrl
+        });
+
+        return {
+          id: Buffer.from(payload).toString('base64url'),
+          title: item.trackName || 'Musiqa',
+          artist: item.artistName || 'Ijrochi',
+          duration: `${mins}:${secs}`,
+          cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : ''
+        };
+      });
 
     res.json(tracks);
   } catch (e) {
-    console.error('Search error:', e.message);
     res.status(500).json({ error: e.message });
   }
 });
 
-app.get('/stream/:id', (req, res) => {
+app.get('/stream/:id', async (req, res) => {
+  let fallbackUrl = '';
   try {
-    const audioUrl = Buffer.from(req.params.id, 'base64url').toString('utf8');
-    if (!audioUrl.startsWith('http')) {
-      return res.status(400).send('Noto‘g‘ri havola');
+    const data = JSON.parse(Buffer.from(req.params.id, 'base64url').toString('utf8'));
+    fallbackUrl = data.fb;
+
+    for (const host of INVIDIOUS_NODES) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3500);
+        const sRes = await fetch(
+          `https://${host}/api/v1/search?q=${encodeURIComponent(data.q + ' audio')}&type=video`,
+          { signal: ctrl.signal }
+        );
+        clearTimeout(timer);
+        if (!sRes.ok) continue;
+
+        const list = await sRes.json();
+        const video = list.find(v => v.videoId && v.lengthSeconds > 60 && v.lengthSeconds < 600);
+        if (!video) continue;
+
+        const vRes = await fetch(`https://${host}/api/v1/videos/${video.videoId}`);
+        if (!vRes.ok) continue;
+        const vData = await vRes.json();
+        const audio = (vData.adaptiveFormats || [])
+          .filter(f => f.type && f.type.startsWith('audio/'))
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+
+        if (audio && audio.url) {
+          return res.redirect(302, audio.url);
+        }
+      } catch (_) {}
     }
-    res.redirect(302, audioUrl);
+
+    return res.redirect(302, fallbackUrl);
   } catch (e) {
+    if (fallbackUrl) return res.redirect(302, fallbackUrl);
     res.status(500).send('Stream error');
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v11 ishga tushdi'));
-
+app.listen(PORT, () => console.log('Saidaxror Server v12 (Hybrid Full) ishga tushdi'));
