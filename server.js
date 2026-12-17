@@ -10,14 +10,15 @@ async function getYT() {
   if (!yt) {
     yt = await Innertube.create({
       cache: new UniversalCache(false),
-      generate_session_locally: true
+      generate_session_locally: true,
+      client_type: 'ANDROID'
     });
   }
   return yt;
 }
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC FULL AUDIO v7' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v8' });
 });
 
 app.get('/search', async (req, res) => {
@@ -51,22 +52,18 @@ app.get('/search', async (req, res) => {
 app.get('/stream/:id', async (req, res) => {
   try {
     const client = await getYT();
-    const info = await client.getBasicInfo(req.params.id);
-    const format = info.chooseFormat({ type: 'audio', quality: 'best' });
-
-    if (!format || !format.url) {
-      return res.status(404).send('Audio oqimi topilmadi');
-    }
+    const stream = await client.download(req.params.id, {
+      type: 'audio',
+      quality: 'best',
+      format: 'mp4'
+    });
 
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'audio/mp4');
 
-    const audioRes = await fetch(format.url);
-    if (!audioRes.ok) {
-      return res.status(502).send('Oqim xatosi');
-    }
+    const reader = stream.getReader();
+    req.on('close', () => reader.cancel().catch(() => {}));
 
-    const reader = audioRes.body.getReader();
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -74,13 +71,12 @@ app.get('/stream/:id', async (req, res) => {
     }
     res.end();
   } catch (e) {
-    console.error('Stream error:', e);
+    console.error('Stream error:', e.message);
     if (!res.headersSent) {
-      res.status(500).send('Stream error');
+      res.status(500).send('Stream error: ' + e.message);
     }
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v7 (Full Audio) ishga tushdi'));
-
+app.listen(PORT, () => console.log('Saidaxror Server v8 ishga tushdi'));
