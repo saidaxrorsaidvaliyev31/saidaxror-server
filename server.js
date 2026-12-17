@@ -1,10 +1,12 @@
 const express = require('express');
+const express = require('express');
 const cors = require('cors');
 
 const app = express();
 app.use(cors());
 
 const APPLE_HOST = ['itunes', 'apple', 'com'].join('.');
+const YT_HOST = ['www', 'youtube', 'com'].join('.');
 
 const UZ_RU_TRENDS = [
   'Hamdam Sobirov',
@@ -18,7 +20,7 @@ const UZ_RU_TRENDS = [
 ];
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v14' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v15' });
 });
 
 app.get('/search', async (req, res) => {
@@ -84,8 +86,8 @@ app.get('/search', async (req, res) => {
 app.get('/yt-id', async (req, res) => {
   try {
     const q = req.query.q || '';
-    const html = await fetch(`https://youtube.com{encodeURIComponent(q + ' audio')}`, {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
+    const html = await fetch(`https://${YT_HOST}/results?search_query=${encodeURIComponent(q + ' official audio')}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
     }).then(r => r.text());
 
     const match = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
@@ -96,4 +98,4 @@ app.get('/yt-id', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v14 ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v15 ishga tushdi'));
