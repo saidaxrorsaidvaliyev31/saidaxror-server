@@ -74,7 +74,7 @@ function mapTrack(item) {
 // ---------- Routes ----------
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v15' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC v16', youtube: true });
 });
 
 // Trendlar keshi (10 daqiqa) - iTunes'ga ortiqcha so'rov yubormaslik uchun
@@ -163,9 +163,9 @@ app.get('/stream/:id', async (req, res) => {
   }
 });
 
-// ---------- YouTube videoId ----------
+// ---------- YouTube videoId (to'liq qo'shiq uchun) ----------
 
-const ytCache = new Map(); // q -> videoId
+const ytCache = new Map(); // q -> [videoId, ...]
 
 function parseDuration(text) {
   if (!text) return 0;
@@ -178,16 +178,18 @@ function collectVideoRenderers(node, out) {
   for (const key of Object.keys(node)) collectVideoRenderers(node[key], out);
 }
 
+// Rasmiy API: faqat saytga joylash (embed) mumkin bo'lgan videolarni qaytaradi
 async function ytViaApi(q) {
   const url =
-    'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=1' +
+    'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoSyndicated=true&maxResults=5' +
     `&q=${encodeURIComponent(q)}&key=${YT_API_KEY}`;
   const r = await fetchWithTimeout(url);
   if (!r.ok) throw new Error(`YouTube API: ${r.status}`);
   const j = await r.json();
-  return (j.items && j.items[0] && j.items[0].id && j.items[0].id.videoId) || null;
+  return (j.items || []).map(i => i.id && i.id.videoId).filter(Boolean);
 }
 
+// Zaxira: YouTube qidiruv sahifasidan o'qish (embed mumkinligini bilib bo'lmaydi, shuning uchun bir nechta variant qaytaramiz)
 async function ytViaScrape(q) {
   const url = `https://${YT_HOST}/results?search_query=${encodeURIComponent(q)}`;
   const r = await fetchWithTimeout(url, {
@@ -195,58 +197,65 @@ async function ytViaScrape(q) {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
       'Accept-Language': 'en-US,en;q=0.9',
-      // Yevropa/consent sahifasiga tushib qolmaslik uchun
       Cookie: 'CONSENT=YES+1; SOCS=CAI'
     }
   });
   if (!r.ok) throw new Error(`YouTube sahifasi: ${r.status}`);
   const html = await r.text();
 
-  // 1) ytInitialData ichidan haqiqiy video natijalarini olish (reklama/shorts emas)
+  const ids = [];
   const m = html.match(/var ytInitialData = (\{.+?\});<\/script>/s);
   if (m) {
     try {
       const renderers = [];
       collectVideoRenderers(JSON.parse(m[1]), renderers);
-      const songLike = renderers.find(v => {
-        const d = parseDuration(v.lengthText && v.lengthText.simpleText);
-        return d >= 60 && d <= 600; // 1-10 daqiqa oralig'i
-      });
-      const pick = songLike || renderers[0];
-      if (pick) return pick.videoId;
+      const items = renderers.map(v => ({
+        id: v.videoId,
+        d: parseDuration(v.lengthText && v.lengthText.simpleText)
+      }));
+      const isSong = v => v.d >= 60 && v.d <= 600; // 1-10 daqiqa
+      for (const v of [...items.filter(isSong), ...items.filter(v => !isSong(v))]) {
+        if (!ids.includes(v.id)) ids.push(v.id);
+      }
     } catch (_) {
-      /* quyidagi zaxira usulga o'tamiz */
+      /* zaxira usulga o'tamiz */
     }
   }
 
-  // 2) Zaxira: birinchi videoId
-  const fallback = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
-  return fallback ? fallback[1] : null;
+  if (!ids.length) {
+    const fallback = html.match(/"videoId":"([a-zA-Z0-9_-]{11})"/);
+    if (fallback) ids.push(fallback[1]);
+  }
+  return ids.slice(0, 5);
 }
 
 app.get('/yt-id', async (req, res) => {
   const q = (req.query.q || '').trim();
-  if (!q) return res.json({ videoId: null });
+  if (!q) return res.json({ videoId: null, candidates: [] });
 
-  if (ytCache.has(q)) return res.json({ videoId: ytCache.get(q) });
+  if (ytCache.has(q)) {
+    const c = ytCache.get(q);
+    return res.json({ videoId: c[0], candidates: c });
+  }
 
-  let videoId = null;
+  let ids = [];
   try {
     if (YT_API_KEY) {
-      videoId = await ytViaApi(`${q} official audio`).catch(e => {
+      ids = await ytViaApi(`${q} official audio`).catch(e => {
         console.error('YouTube API xatosi:', e.message);
-        return null;
+        return [];
       });
     }
-    if (!videoId) {
-      videoId = await ytViaScrape(`${q} official audio`);
-    }
+    if (!ids.length) ids = await ytViaScrape(`${q} official audio`);
   } catch (e) {
     console.error('/yt-id xatosi:', e.message);
   }
 
-  if (videoId) ytCache.set(q, videoId);
-  res.json({ videoId });
+  if (ids.length) {
+    if (ytCache.size > 2000) ytCache.delete(ytCache.keys().next().value);
+    ytCache.set(q, ids);
+  }
+  res.json({ videoId: ids[0] || null, candidates: ids });
 });
 
 // Kutilmagan xatolar serverni o'chirib qo'ymasligi uchun
@@ -254,4 +263,4 @@ process.on('unhandledRejection', err => console.error('unhandledRejection:', err
 process.on('uncaughtException', err => console.error('uncaughtException:', err));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Saidaxror Server v15 ishga tushdi (port ${PORT})`));
+app.listen(PORT, () => console.log(`Saidaxror Server v16 ishga tushdi (port ${PORT})`));
