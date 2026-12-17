@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
-const play = require('play-dl');
+const YouTube = require('youtube-sr').default;
+const ytdl = require('@distube/ytdl-core');
 
 const app = express();
 app.use(cors());
@@ -8,13 +9,13 @@ app.use(cors());
 app.get('/search', async (req, res) => {
   try {
     const query = req.query.q || 'Uzbekistan top hits';
-    const results = await play.search(query, { limit: 20, source: { youtube: 'video' } });
-    const tracks = results.map(v => ({
+    const videos = await YouTube.search(query, { limit: 25, type: 'video' });
+    const tracks = videos.map(v => ({
       id: v.id,
       title: v.title,
-      artist: v.channel ? v.channel.name : 'YouTube Music',
-      duration: v.durationRaw,
-      cover: v.thumbnails && v.thumbnails.length > 0 ? v.thumbnails[v.thumbnails.length - 1].url : ''
+      artist: v.channel ? v.channel.name : 'Music',
+      duration: v.durationFormatted || '',
+      cover: v.thumbnail ? v.thumbnail.url : ''
     }));
     res.json(tracks);
   } catch (e) {
@@ -25,13 +26,17 @@ app.get('/search', async (req, res) => {
 app.get('/stream/:id', async (req, res) => {
   try {
     const url = `https://youtube.com{req.params.id}`;
-    const stream = await play.stream(url);
     res.setHeader('Content-Type', 'audio/mpeg');
-    stream.stream.pipe(res);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    ytdl(url, {
+      filter: 'audioonly',
+      quality: 'highestaudio',
+      highWaterMark: 1 << 25
+    }).pipe(res);
   } catch (e) {
     res.status(500).send('Stream error');
   }
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v2 ishga tushdi'));
