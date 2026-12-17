@@ -4,10 +4,10 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const SAAVN_HOST = ['saavn', 'dev'].join('.');
+const APPLE_HOST = ['itunes', 'apple', 'com'].join('.');
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC FULL MP3 v10' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v11' });
 });
 
 app.get('/search', async (req, res) => {
@@ -17,31 +17,19 @@ app.get('/search', async (req, res) => {
       query = 'Hamdam Sobirov';
     }
 
-    const endpoint = `https://${SAAVN_HOST}/api/search/songs?query=${encodeURIComponent(query)}&limit=25`;
-    const response = await fetch(endpoint);
+    const url = `https://${APPLE_HOST}/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=25`;
+    const response = await fetch(url);
     const json = await response.json();
 
-    const results = (json.data && json.data.results) ? json.data.results : [];
-
-    const tracks = results
-      .filter(item => item.downloadUrl && item.downloadUrl.length > 0)
-      .map(item => {
-        const bestAudio = item.downloadUrl[item.downloadUrl.length - 1].url;
-        const bestImg = item.image && item.image.length ? item.image[item.image.length - 1].url : '';
-        const dur = Number(item.duration) || 0;
-        const mins = Math.floor(dur / 60);
-        const secs = String(dur % 60).padStart(2, '0');
-
-        return {
-          id: Buffer.from(bestAudio).toString('base64url'),
-          title: item.name ? item.name.replace(/&quot;/g, '"') : 'Musiqa',
-          artist: item.artists && item.artists.primary && item.artists.primary.length
-            ? item.artists.primary.map(a => a.name).join(', ')
-            : 'Ijrochi',
-          duration: `${mins}:${secs}`,
-          cover: bestImg
-        };
-      });
+    const tracks = (json.results || [])
+      .filter(item => item.previewUrl)
+      .map(item => ({
+        id: Buffer.from(item.previewUrl).toString('base64url'),
+        title: item.trackName || 'Musiqa',
+        artist: item.artistName || 'Ijrochi',
+        duration: '0:30',
+        cover: item.artworkUrl100 ? item.artworkUrl100.replace('100x100bb', '600x600bb') : ''
+      }));
 
     res.json(tracks);
   } catch (e) {
@@ -63,4 +51,5 @@ app.get('/stream/:id', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v10 (Full MP3) ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v11 ishga tushdi'));
+
