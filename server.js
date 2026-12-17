@@ -4,10 +4,10 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 
-const DEEZER_API = 'https://' + 'https://deezer.com';
+const HOST = ['api', 'deezer', 'com'].join('.');
 
 app.get('/', (req, res) => {
-  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v5' });
+  res.json({ status: 'OK', app: 'SAIDAXROR MUSIC API v6' });
 });
 
 app.get('/search', async (req, res) => {
@@ -15,11 +15,11 @@ app.get('/search', async (req, res) => {
     const query = (req.query.q || '').trim();
     const isDefault = !query || query.toLowerCase().includes('uzbek');
 
-    const url = isDefault
-      ? `${DEEZER_API}/chart/0/tracks?limit=25`
-      : `${DEEZER_API}/search?q=${encodeURIComponent(query)}&limit=25`;
+    const endpoint = isDefault
+      ? `https://${HOST}/chart/0/tracks?limit=25`
+      : `https://${HOST}/search?q=${encodeURIComponent(query)}&limit=25`;
 
-    const response = await fetch(url);
+    const response = await fetch(endpoint);
     const json = await response.json();
 
     const tracks = (json.data || [])
@@ -41,7 +41,7 @@ app.get('/search', async (req, res) => {
 
 app.get('/stream/:id', async (req, res) => {
   try {
-    const response = await fetch(`${DEEZER_API}/track/${req.params.id}`);
+    const response = await fetch(`https://${HOST}/track/${req.params.id}`);
     const track = await response.json();
 
     if (!track.preview) {
@@ -56,4 +56,4 @@ app.get('/stream/:id', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log('Saidaxror Server v5 ishga tushdi'));
+app.listen(PORT, () => console.log('Saidaxror Server v6 ishga tushdi'));
